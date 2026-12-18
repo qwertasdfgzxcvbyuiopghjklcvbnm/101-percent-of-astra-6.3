@@ -12,6 +12,22 @@ stamp="$(date +%Y%m%d-%H%M%S)-$$"
 begin="<!-- BEGIN 101-percent-of-astra-6.3 -->"
 end="<!-- END 101-percent-of-astra-6.3 -->"
 
+# Validate the existing managed block before creating directories or changing
+# any files. A missing/duplicate/out-of-order marker must never truncate a
+# user's AGENTS.md during the replacement awk pass below.
+agents="$codex_home/AGENTS.md"
+if [ -e "$agents" ]; then
+  if ! awk -v b="$begin" -v e="$end" '
+    $0 == b { if (inside) bad=1; begins++; inside=1; next }
+    $0 == e { if (!inside) bad=1; ends++; inside=0; next }
+    END { if (bad || inside || begins != ends || begins > 1) exit 1 }
+  ' "$agents"; then
+    echo "Error: $agents has an unmatched, duplicated or out-of-order 101-percent marker." >&2
+    echo "No files were changed. Repair the marker pair and run the installer again." >&2
+    exit 1
+  fi
+fi
+
 mkdir -p "$skills_dir" "$codex_home"
 
 echo "Skills -> $skills_dir"
@@ -46,7 +62,6 @@ else
   echo "  + astra.config.toml"
 fi
 
-agents="$codex_home/AGENTS.md"
 echo "AGENTS.md rules -> $agents"
 tmp="$(mktemp)"
 trap 'rm -f "$tmp" "$tmp.trim"' EXIT
@@ -58,7 +73,7 @@ if [ -e "$agents" ]; then
   # file's own line ending. awk, not $(...): Git Bash drops CR inside $(...).
   awk -v BINMODE=3 '{ l = $0; sub(/\r$/, "", l); eol = ($0 ~ /\r$/) ? "\r\n" : "\n" }
     l ~ /^[ \t]*$/ { buf = buf $0 "\n"; next }
-    { printf "%s%s\n", buf, $0; buf = ""; last = eol; any = 1 }
+    { printf "%s%s\n", buf, $0; buf = "" ; last = eol; any = 1 }
     END { if (any) printf "%s", last }' "$tmp" > "$tmp.trim"
   cat "$tmp.trim" > "$tmp"
   rm -f "$tmp.trim"
