@@ -178,6 +178,27 @@ function Run-Case($name) {
 
 try {
   foreach ($c in 'A', 'B', 'C', 'D', 'E') { Run-Case $c }
+
+  if (-not $script:realHome) {
+    foreach ($case in @(
+      @{ Name = 'orphan BEGIN'; Body = "# user rules`n$begin`nkeep this user content`n" },
+      @{ Name = 'orphan END'; Body = "# user rules`nkeep this user content`n$end`n" },
+      @{ Name = 'duplicate pair'; Body = "# user rules`n$begin`nold`n$end`n$begin`nagain`n$end`nkeep this user content`n" }
+    )) {
+      $badHome = Join-Path $work ("bad-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+      $badCodex = Join-Path $badHome '.codex'
+      New-Item -ItemType Directory -Force $badCodex | Out-Null
+      $badAgents = Join-Path $badCodex 'AGENTS.md'
+      [System.IO.File]::WriteAllText($badAgents, $case.Body, $utf8)
+      $beforeBad = Snap $badHome
+      $badOut = Join-Path $work ("bad-" + [guid]::NewGuid().ToString('N') + '.out')
+      $badRc = Invoke-Install $badHome $null $badOut
+      $afterBad = Snap $badHome
+      Check "$($case.Name) malformed markers rejected" ($badRc -ne 0)
+      Check "$($case.Name) rejection made no filesystem changes" ($beforeBad -ceq $afterBad)
+      Check "$($case.Name) original user content preserved" ([System.IO.File]::ReadAllText($badAgents) -ceq $case.Body)
+    }
+  }
   $script:case = '-'
   Check "repo files unchanged" ((Snap $Repo) -ceq $repoBefore)
 } finally {
