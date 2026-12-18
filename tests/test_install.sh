@@ -199,6 +199,37 @@ run_case() {
 
 [ -f "$REPO/install.sh" ] || { echo "FAIL  install.sh not found in $REPO"; exit 1; }
 for c in A B C D E F G H I; do run_case "$c"; done
+
+# Malformed managed markers must fail before touching any install target.
+run_bad_marker_case() {
+  local name="$1" body="$2" T="$ROOT/bad-$1" H="$ROOT/bad-$1/home" CD="$ROOT/bad-$1/home/.codex"
+  mkdir -p "$CD"
+  printf '%s' "$body" > "$CD/AGENTS.md"
+  local before after rc
+  before="$(snap "$T")"
+  ( env -i PATH="$PATH" HOME="$H" bash "$REPO/install.sh" </dev/null >"$ROOT/logs/bad-$1.out" 2>&1 ); rc=$?
+  after="$(snap "$T")"
+  if [ "$rc" -ne 0 ]; then ok "$name malformed markers rejected"; else bad "$name malformed markers accepted"; fi
+  if [ "$before" = "$after" ]; then ok "$name rejection made no filesystem changes"; else bad "$name rejection changed files"; fi
+  check "$name original AGENTS.md preserved byte-for-byte" grep -qF 'keep this user content' "$CD/AGENTS.md"
+}
+run_bad_marker_case "orphan BEGIN" "# user rules
+<!-- BEGIN 101-percent-of-astra-6.3 -->
+keep this user content
+"
+run_bad_marker_case "orphan END" "# user rules
+keep this user content
+<!-- END 101-percent-of-astra-6.3 -->
+"
+run_bad_marker_case "duplicate pair" "# user rules
+<!-- BEGIN 101-percent-of-astra-6.3 -->
+old
+<!-- END 101-percent-of-astra-6.3 -->
+<!-- BEGIN 101-percent-of-astra-6.3 -->
+again
+<!-- END 101-percent-of-astra-6.3 -->
+keep this user content
+"
 echo
 echo "PASS: $PASSES  FAIL: $FAILS"
 if [ "$FAILS" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "FAILED"; exit 1; fi

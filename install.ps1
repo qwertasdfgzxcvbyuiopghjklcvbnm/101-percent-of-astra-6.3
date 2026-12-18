@@ -12,6 +12,30 @@ $begin = '<!-- BEGIN 101-percent-of-astra-6.3 -->'
 $end = '<!-- END 101-percent-of-astra-6.3 -->'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
+# Validate the managed block before creating directories or changing any files.
+# A malformed marker pair must never cause the replacement pass to discard
+# the user's remaining AGENTS.md content.
+$agents = Join-Path $codexHome 'AGENTS.md'
+if (Test-Path -LiteralPath $agents -PathType Leaf) {
+  $inside = $false
+  $beginCount = 0
+  $endCount = 0
+  foreach ($line in [System.IO.File]::ReadAllLines($agents)) {
+    if ($line -ceq $begin) {
+      if ($inside) { throw "Error: $agents has nested or duplicated 101-percent BEGIN markers. No files were changed." }
+      $inside = $true
+      $beginCount++
+    } elseif ($line -ceq $end) {
+      if (-not $inside) { throw "Error: $agents has an unmatched or out-of-order 101-percent END marker. No files were changed." }
+      $inside = $false
+      $endCount++
+    }
+  }
+  if ($inside -or $beginCount -ne $endCount -or $beginCount -gt 1) {
+    throw "Error: $agents has an unmatched or duplicated 101-percent marker. No files were changed."
+  }
+}
+
 function Test-SameDir($a, $b) {
   if (-not (Test-Path -LiteralPath $b -PathType Container)) { return $false }
   $a = (Resolve-Path -LiteralPath $a).ProviderPath
@@ -59,7 +83,6 @@ if ((Test-Path -LiteralPath $profileFile) -and ((Get-FileHash -LiteralPath $prof
   Write-Host '  + astra.config.toml'
 }
 
-$agents = Join-Path $codexHome 'AGENTS.md'
 Write-Host "AGENTS.md rules -> $agents"
 $kept = ''
 $old = $null
